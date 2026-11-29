@@ -25,6 +25,7 @@ import reaction_context
 from adapter import (
     GuestEditError,
     GuestTelegramAdapter,
+    _build_adapter,
     _wire_guest_handler,
     guest_chat_id,
     is_guest_chat_id,
@@ -267,7 +268,10 @@ async def test_synthetic_reaction_turn_accepts_telegram_update_claim(reaction_ad
     from gateway.platforms.base import BasePlatformAdapter
     from plugins.platforms.telegram.update_admission import _Claim
 
-    claim = _Claim("123:77", asyncio.current_task())
+    # Hermes v0.23 added a required ``update`` field; older versions take only key and task
+    claim_fields = _Claim.__dataclass_fields__ if hasattr(_Claim, "__dataclass_fields__") else {}
+    extra = (MagicMock(spec=Update),) if "update" in claim_fields else ()
+    claim = _Claim("123:77", asyncio.current_task(), *extra)
     reaction_adapter._update_admission = ContextVar("reaction_claim", default=claim)
     event = telegram_base.MessageEvent(
         text="reaction:added:👍",
@@ -1340,8 +1344,11 @@ def test_register_uses_native_platform_handler_extension():
     assert callable(factory)
     ctx.register_platform.assert_called_once()
     platform_kwargs = ctx.register_platform.call_args.kwargs
+    assert platform_kwargs["name"] == "telegram"
+    assert platform_kwargs["adapter_factory"] is _build_adapter
     assert platform_kwargs["env_overrides"]
     assert platform_kwargs["env_enable_credentials"] == ("TELEGRAM_BOT_TOKEN",)
+    assert callable(platform_kwargs["standalone_sender_fn"])
 
 
 def test_native_factory_does_not_mutate_ptb_update_types(adapter):
