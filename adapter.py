@@ -1175,10 +1175,31 @@ def _wire_guest_handler(app, adapter) -> None:
     adapter._ensure_guest_handler(app)
 
 
+class _GuestPlatformContext:
+    """Forwards to the real plugin context, swapping in the Guest adapter factory."""
+
+    def __init__(self, ctx) -> None:
+        self._ctx = ctx
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._ctx, name)
+
+    def register_platform(self, **kwargs: Any) -> Any:
+        kwargs["adapter_factory"] = _build_adapter
+        return self._ctx.register_platform(**kwargs)
+
+
 def register(ctx) -> None:
+    ctx.register_platform_handler("telegram", _wire_guest_handler)
+
+    # Hermes v0.23+ ships its own register(); reusing it keeps every platform option the bundled
+    # adapter sets (deps check, hints, authz, standalone sender) in sync with the running Hermes.
+    if callable(getattr(telegram_base, "register", None)):
+        telegram_base.register(_GuestPlatformContext(ctx))
+        return
+
     from plugins.platforms.telegram import gateway_env
 
-    ctx.register_platform_handler("telegram", _wire_guest_handler)
     ctx.register_platform(
         name="telegram",
         label="Telegram",
